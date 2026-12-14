@@ -21,8 +21,8 @@ WIDTH = [1, 2, 4]
 
 def find_files(folder):
     files = {}
-    for path in folder.glob('Contribution_consistency*.csv'):
-        match = re.fullmatch(r'Contribution_consistency([0-9]+)\.csv', path.name, re.I)
+    for path in folder.glob('Analyze_Contribution_value*.csv'):
+        match = re.fullmatch(r'Analyze_Contribution_value([0-9]+)\.csv', path.name, re.I)
         if match:
             k = int(match[1])
             if k in files:
@@ -37,7 +37,7 @@ def load_network(folder, files=None):
     n = len(files)
     ids = range(1, n + 1)
     if not n or set(files) != set(ids):
-        raise ValueError(f'{folder} 需要从 1 连续编号的 Contribution_consistency 文件，找到 {sorted(files)}')
+        raise ValueError(f'{folder} 需要从 1 连续编号的 Analyze_Contribution_value 文件，找到 {sorted(files)}')
 
     columns = [[f'{kind}_{i}' for i in ids] for kind in ('Prob', 'Growth', 'Neig')]
     columns[2].append('Random')
@@ -47,19 +47,16 @@ def load_network(folder, files=None):
     for k in ids:
         path = files[k]
         with path.open(encoding='utf-8-sig', newline='') as f:
-            factors, values = [[v.strip() for v in row] for row in csv.reader(f) if row]
-        expected = {name if name in ('Random', f'Prob_{k}', f'Neig_{k}') else '1-' + name
-                    for name in columns[0] + columns[2]}
-        if (factors[:1] != ['Factor'] or values[:1] != ['Contribution']
-                or len(factors) != len(values) or len(factors) != 2*n + 2
-                or set(factors[1:]) != expected):
-            raise ValueError(f'{path.name} 应有 {2*n+1} 个因子，请检查地类数、编号与 1- 前缀')
-        weights = list(map(float, values[1:]))
-        if not all(math.isfinite(w) for w in weights):
-            raise ValueError(f'{path.name} 存在非有限贡献值')
-        for factor, w in zip(factors[1:], weights):
-            if factor.startswith('1-'):
-                factor, w = factor[2:], -w
+            rows = [[value.strip() for value in row] for row in csv.reader(f) if row]
+        expected = set(columns[0] + columns[2])
+        if (not rows or rows[0] != ['Factor', 'Contribution'] or len(rows) != 2*n + 2
+                or any(len(row) != 2 for row in rows[1:])
+                or {row[0] for row in rows[1:]} != expected):
+            raise ValueError(f'{path.name} 需要 Factor、Contribution 两列和 {2*n+1} 个因子，请检查地类编号。')
+        for factor, value in rows[1:]:
+            w = float(value)
+            if not math.isfinite(w):
+                raise ValueError(f'{path.name} 的 {factor} 存在非有限贡献值。')
             if abs(w) >= MIN_WEIGHT and abs(w) != 0.5:
                 graph.add_edge(factor, f'Growth_{k}', weight=w)
     return graph, columns
